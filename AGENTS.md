@@ -26,6 +26,13 @@ Authoritative API behavior lives in `../amendable-web`. Customer docs live in `.
 
 Keep the public command surface stable. Docs and examples call `amendable`, not `amendable-cli`.
 
+## Code quality
+
+This repo uses [Beautiful Rust](https://www.beautifulrust.dev/):
+
+- Agent skills are installed in `.agents/skills/` (`rust-best-practices`, `rust-review`, `rust-port`).
+- Clippy and rustc lints live in `Cargo.toml` (`[lints]`) and `clippy.toml`. Fix lints rather than silencing them; if a suppression is genuinely required, use `#[expect(..., reason = "...")]` on the narrowest item.
+
 ## Tests
 
 Do not add tautological tests that only assert a default host, constant, or
@@ -35,9 +42,10 @@ omit it. Test env/file override, staging vs production selection, and CLI
 contracts instead.
 
 ```bash
-cargo test
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 ```
 
 ## Releases

@@ -61,9 +61,10 @@ Override with `AMENDABLE_TOKEN`, `AMENDABLE_USERNAME`, or `AMENDABLE_CONFIG`.
 ## Tests
 
 ```bash
-cargo test
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 ```
 
 Product docs: https://docs.amendable.io/cli/install/
