@@ -16,21 +16,21 @@ use tiny_http::Response;
 use tiny_http::Server;
 use tiny_http::StatusCode;
 
-pub const SAMPLE_TOKEN: &str = "5Q2exampleAccessTokenForTestsOnly";
-pub const SAMPLE_USERNAME: &str = "demo";
-pub const SAMPLE_REPO: &str = "agent-workspace";
-pub const SAMPLE_WEBHOOK_ID: &str = "22222222-2222-2222-2222-222222222222";
-pub const SAMPLE_WEBHOOK_SECRET: &str = "webhook-secret-shown-once";
-pub const SAMPLE_AUTH_ID: &str = "33333333-3333-3333-3333-333333333333";
-pub const SAMPLE_AUTH_CODE: &str = "AB12-CD34";
-pub const SAMPLE_AUTH_SECRET: &str = "auth-session-secret";
+pub(crate) const SAMPLE_TOKEN: &str = "5Q2exampleAccessTokenForTestsOnly";
+pub(crate) const SAMPLE_USERNAME: &str = "demo";
+pub(crate) const SAMPLE_REPO: &str = "agent-workspace";
+pub(crate) const SAMPLE_WEBHOOK_ID: &str = "22222222-2222-2222-2222-222222222222";
+pub(crate) const SAMPLE_WEBHOOK_SECRET: &str = "webhook-secret-shown-once";
+pub(crate) const SAMPLE_AUTH_ID: &str = "33333333-3333-3333-3333-333333333333";
+pub(crate) const SAMPLE_AUTH_CODE: &str = "AB12-CD34";
+pub(crate) const SAMPLE_AUTH_SECRET: &str = "auth-session-secret";
 
-pub struct MockState {
-    pub granted: bool,
-    pub repositories: Vec<Value>,
-    pub webhooks: Vec<Value>,
-    pub tokens: Vec<Value>,
-    pub usage: Value,
+pub(crate) struct MockState {
+    pub(crate) granted: bool,
+    pub(crate) repositories: Vec<Value>,
+    pub(crate) webhooks: Vec<Value>,
+    pub(crate) tokens: Vec<Value>,
+    pub(crate) usage: Value,
 }
 
 impl Default for MockState {
@@ -47,23 +47,23 @@ impl Default for MockState {
             tokens: Vec::new(),
             usage: json!({
                 "repos": {"used": 1, "quota": 5},
-                "storage_bytes": {"used": 1024, "quota": 1073741824_i64},
-                "transfer_bytes": {"used": 2048, "quota": 5368709120_i64},
+                "storage_bytes": {"used": 1024, "quota": 1_073_741_824_i64},
+                "transfer_bytes": {"used": 2048, "quota": 5_368_709_120_i64},
                 "ingress_bytes": {"used": 512, "quota": null},
             }),
         }
     }
 }
 
-pub struct MockApiServer {
-    pub url: String,
+pub(crate) struct MockApiServer {
+    pub(crate) url: String,
     state: Arc<Mutex<MockState>>,
     running: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl MockApiServer {
-    pub fn start() -> Self {
+    pub(crate) fn start() -> Self {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock api");
         let addr = listener.local_addr().expect("local addr");
         let url = format!("http://{addr}");
@@ -89,7 +89,7 @@ impl MockApiServer {
         }
     }
 
-    pub fn grant(&self) {
+    pub(crate) fn grant(&self) {
         self.state.lock().expect("state").granted = true;
     }
 }
@@ -112,9 +112,9 @@ fn handle(state: &Arc<Mutex<MockState>>, mut request: Request) {
 
     let response = match method {
         Method::Get => do_get(state, &path, &query, token.as_deref()),
-        Method::Post => do_post(state, &path, token.as_deref(), body),
+        Method::Post => do_post(state, &path, token.as_deref(), &body),
         Method::Delete => do_delete(state, &path, token.as_deref()),
-        _ => json_response(404, json!({"detail": "Not found"})),
+        _ => json_response(404, &json!({"detail": "Not found"})),
     };
     let _ = request.respond(response);
 }
@@ -131,18 +131,18 @@ fn do_get(
             .find(|(k, _)| k == "secret_token")
             .map(|(_, v)| v.as_str());
         if secret != Some(SAMPLE_AUTH_SECRET) {
-            return json_response(404, json!({"detail": "Auth session not found"}));
+            return json_response(404, &json!({"detail": "Auth session not found"}));
         }
         let granted = state.lock().expect("state").granted;
         if !granted {
             return json_response(
                 202,
-                json!({"code": "try_again", "message": "still waiting for auth"}),
+                &json!({"code": "try_again", "message": "still waiting for auth"}),
             );
         }
         return json_response(
             200,
-            json!({
+            &json!({
                 "token": SAMPLE_TOKEN,
                 "repositories": [format!("{SAMPLE_USERNAME}/{SAMPLE_REPO}")],
             }),
@@ -153,21 +153,21 @@ fn do_get(
     }
     let state = state.lock().expect("state");
     if path == "/v1/repositories" {
-        return json_response(200, json!({"repositories": state.repositories}));
+        return json_response(200, &json!({"repositories": state.repositories}));
     }
     if path == "/v1/account/usage" {
-        return json_response(200, state.usage.clone());
+        return json_response(200, &state.usage);
     }
     if path == "/v1/access-tokens" {
-        return json_response(200, json!({"access_tokens": state.tokens}));
+        return json_response(200, &json!({"access_tokens": state.tokens}));
     }
     if path == "/v1/webhooks" {
-        return json_response(200, json!({"webhooks": state.webhooks}));
+        return json_response(200, &json!({"webhooks": state.webhooks}));
     }
     if path.starts_with("/v1/repos/") && path.ends_with("/branches") {
         return json_response(
             200,
-            json!({
+            &json!({
                 "default_branch": "main",
                 "branches": []
             }),
@@ -175,30 +175,28 @@ fn do_get(
     }
     if path.starts_with("/v1/repos/") {
         let parts: Vec<&str> = path.split('/').collect();
-        if parts.len() >= 5 {
-            let username = parts[3];
-            let name = parts[4];
+        if let ["", "v1", "repos", username, name, ..] = parts.as_slice() {
             if let Some(repo) = state
                 .repositories
                 .iter()
-                .find(|repo| repo["username"] == username && repo["name"] == name)
+                .find(|repo| repo["username"] == *username && repo["name"] == *name)
             {
-                return json_response(200, repo.clone());
+                return json_response(200, repo);
             }
-            return json_response(404, json!({"detail": "Repo not found"}));
+            return json_response(404, &json!({"detail": "Repo not found"}));
         }
     }
     if path.contains("/deliveries") {
-        return json_response(200, json!({"deliveries": []}));
+        return json_response(200, &json!({"deliveries": []}));
     }
-    json_response(404, json!({"detail": "Not found"}))
+    json_response(404, &json!({"detail": "Not found"}))
 }
 
 fn do_post(
     state: &Arc<Mutex<MockState>>,
     path: &str,
     token: Option<&str>,
-    body: Value,
+    body: &Value,
 ) -> Response<Cursor<Vec<u8>>> {
     if path == "/v1/auth/sessions" {
         let hostname = body
@@ -207,7 +205,7 @@ fn do_post(
             .unwrap_or("unknown");
         return json_response(
             201,
-            json!({
+            &json!({
                 "id": SAMPLE_AUTH_ID,
                 "code": SAMPLE_AUTH_CODE,
                 "auth_url": format!(
@@ -220,11 +218,11 @@ fn do_post(
     }
     if path == "/v1/oidc/token" {
         if body.get("id_token").and_then(Value::as_str).is_none() {
-            return json_response(401, json!({"detail": "Invalid ID token"}));
+            return json_response(401, &json!({"detail": "Invalid ID token"}));
         }
         return json_response(
             200,
-            json!({
+            &json!({
                 "token": SAMPLE_TOKEN,
                 "token_type": "access-token",
                 "expires_at": "2026-08-23T01:30:00+00:00",
@@ -246,7 +244,7 @@ fn do_post(
             "storage_bucket_id": body.get("storage_bucket_id"),
         });
         state.repositories.push(repo.clone());
-        return json_response(201, repo);
+        return json_response(201, &repo);
     }
     if path == "/v1/access-tokens" {
         let created = json!({
@@ -260,7 +258,7 @@ fn do_post(
         let mut listed = created.clone();
         listed.as_object_mut().expect("object").remove("token");
         state.tokens.push(listed);
-        return json_response(201, created);
+        return json_response(201, &created);
     }
     if path == "/v1/webhooks" {
         let created = json!({
@@ -273,18 +271,18 @@ fn do_post(
         let mut listed = created.clone();
         listed.as_object_mut().expect("object").remove("secret");
         state.webhooks.push(listed);
-        return json_response(201, created);
+        return json_response(201, &created);
     }
     if path.ends_with("/ping") {
         return json_response(
             202,
-            json!({
+            &json!({
                 "event_id": "55555555-5555-5555-5555-555555555555",
                 "delivery_id": "66666666-6666-6666-6666-666666666666",
             }),
         );
     }
-    json_response(404, json!({"detail": "Not found"}))
+    json_response(404, &json!({"detail": "Not found"}))
 }
 
 fn do_delete(
@@ -298,12 +296,13 @@ fn do_delete(
     let mut state = state.lock().expect("state");
     if path.starts_with("/v1/repos/") {
         let parts: Vec<&str> = path.split('/').collect();
-        let username = parts[3];
-        let name = parts[4];
-        state
-            .repositories
-            .retain(|repo| !(repo["username"] == username && repo["name"] == name));
-        return empty(204);
+        if let ["", "v1", "repos", username, name] = parts.as_slice() {
+            state
+                .repositories
+                .retain(|repo| !(repo["username"] == *username && repo["name"] == *name));
+            return empty(204);
+        }
+        return json_response(404, &json!({"detail": "Repo not found"}));
     }
     if path.starts_with("/v1/access-tokens/") {
         let token_id = path.rsplit('/').next().unwrap_or("");
@@ -315,7 +314,7 @@ fn do_delete(
         state.webhooks.retain(|item| item["id"] != webhook_id);
         return empty(204);
     }
-    json_response(404, json!({"detail": "Not found"}))
+    json_response(404, &json!({"detail": "Not found"}))
 }
 
 fn require_token(token: Option<&str>) -> bool {
@@ -323,14 +322,17 @@ fn require_token(token: Option<&str>) -> bool {
 }
 
 fn unauthorized() -> Response<Cursor<Vec<u8>>> {
-    json_response(401, json!({"detail": "Unauthorized"}))
+    json_response(401, &json!({"detail": "Unauthorized"}))
 }
 
-fn json_response(status: u16, payload: Value) -> Response<Cursor<Vec<u8>>> {
-    let body = serde_json::to_vec(&payload).expect("json");
+fn json_response(status: u16, payload: &Value) -> Response<Cursor<Vec<u8>>> {
+    let body = serde_json::to_vec(payload).expect("json");
     Response::from_data(body)
         .with_status_code(StatusCode(status))
-        .with_header(Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap())
+        .with_header(
+            Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                .expect("static content-type header"),
+        )
 }
 
 fn empty(status: u16) -> Response<Cursor<Vec<u8>>> {

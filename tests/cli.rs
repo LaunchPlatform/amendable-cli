@@ -1,3 +1,5 @@
+//! End-to-end integration tests for the `amendable` CLI.
+
 mod common;
 
 use std::fs;
@@ -93,6 +95,20 @@ fn repo_get_and_url() {
         .assert()
         .success()
         .stdout(contains("https://amendable.io/r/demo/agent-workspace.git"));
+}
+
+#[test]
+fn staging_flag_overrides_config_file_host() {
+    let server = MockApiServer::start();
+    let harness = Harness::logged_in(&server);
+    harness
+        .cmd()
+        .args(["--staging", "repo", "url", "demo/agent-workspace"])
+        .assert()
+        .success()
+        .stdout(contains(
+            "https://stage.amendable.io/r/demo/agent-workspace.git",
+        ));
 }
 
 #[test]
@@ -213,6 +229,18 @@ fn login_polls_until_granted() {
 }
 
 #[test]
+fn login_rejects_nan_poll_seconds_without_panicking() {
+    let server = MockApiServer::start();
+    let harness = Harness::empty(&server);
+    harness
+        .cmd()
+        .args(["login", "--poll-seconds", "NaN"])
+        .assert()
+        .failure()
+        .stderr(contains("invalid --poll-seconds"));
+}
+
+#[test]
 fn oidc_exchange() {
     let server = MockApiServer::start();
     server.grant();
@@ -290,4 +318,44 @@ fn git_credential_store_is_ignored() {
         .write_stdin("protocol=https\nhost=amendable.io\n\n")
         .assert()
         .success();
+}
+
+#[test]
+fn logout_clears_stored_token() {
+    let server = MockApiServer::start();
+    let harness = Harness::logged_in(&server);
+    harness.cmd().arg("logout").assert().success();
+    let saved = fs::read_to_string(&harness.config).expect("read config");
+    assert!(!saved.contains(SAMPLE_TOKEN), "{saved}");
+}
+
+#[test]
+fn human_output_commands_render_tables_and_usage() {
+    let server = MockApiServer::start();
+    server.grant();
+    let harness = Harness::logged_in(&server);
+    harness
+        .cmd()
+        .args(["repo", "list"])
+        .assert()
+        .success()
+        .stdout(contains("NAME").and(contains("demo/agent-workspace")));
+    harness
+        .cmd()
+        .arg("whoami")
+        .assert()
+        .success()
+        .stdout(contains("Username: demo").and(contains("Repos: 1 / 5")));
+    harness
+        .cmd()
+        .args([
+            "webhook",
+            "deliveries",
+            SAMPLE_WEBHOOK_ID,
+            "--include-payload",
+            "--json",
+        ])
+        .assert()
+        .success()
+        .stdout(contains("\"deliveries\""));
 }
